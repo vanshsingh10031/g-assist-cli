@@ -1,4 +1,6 @@
 import ollama
+import re
+
 from tools.todo_tool import add_task, list_tasks
 from tools.whatsapp_tool import send_whatsapp_message, schedule_whatsapp_message
 from tools.email_tool import draft_email
@@ -7,40 +9,68 @@ from tools.contact_tool import get_contact_number
 
 def ask_ai(prompt):
 
-    # Intent classification
+    # ==============================
+    # 1️⃣ SMART FALLBACK (NUMBER DETECTION)
+    # ==============================
+
+    number_match = re.search(r"\+?\d{10,13}", prompt)
+
+    if number_match and "send" in prompt.lower():
+
+        number = number_match.group()
+
+        # Extract message after "saying"
+        if "saying" in prompt.lower():
+            message = prompt.lower().split("saying", 1)[1].strip()
+            send_whatsapp_message(number, message)
+            return "✅ WhatsApp message sent!"
+
+    # ==============================
+    # 2️⃣ INTENT CLASSIFICATION (AI)
+    # ==============================
+
     intent_check = ollama.chat(
         model="llama3",
         messages=[
             {
                 "role": "system",
                 "content": """
-Classify intent.
+You are an intent classifier.
 
-TASK: <task>
+IMPORTANT RULES:
+- Respond with ONLY ONE LINE.
+- No explanations.
+- No markdown.
+- No quotes.
+- No extra text.
 
-WHATSAPP_NUMBER: <phone>|<message>
+Valid formats ONLY:
 
-WHATSAPP_CONTACT: <contact>|<message>
-
-WHATSAPP_SCHEDULE: <contact>|<message>|<hour>|<minute>
-
-EMAIL: <topic>
-
-Otherwise:
+TASK:<task>
+WHATSAPP_NUMBER:<phone>|<message>
+WHATSAPP_CONTACT:<name>|<message>
+WHATSAPP_SCHEDULE:<name>|<message>|<hour>|<minute>
+EMAIL:<topic>
 CHAT
+
+If unsure, return CHAT.
 """
             },
             {"role": "user", "content": prompt}
         ]
     )
 
-    intent = intent_check['message']['content'].strip()
+    raw_intent = intent_check['message']['content'].strip()
+    print("DEBUG RAW:", raw_intent)
 
-    print("DEBUG INTENT:", intent)
+    # Take only first line (prevents LLM formatting issues)
+    intent = raw_intent.split("\n")[0].strip()
+    print("DEBUG CLEAN:", intent)
 
-    # ==========================
-    # TASK
-    # ==========================
+    # ==============================
+    # 3️⃣ TASK
+    # ==============================
+
     if intent.startswith("TASK:"):
 
         task = intent.replace("TASK:", "").strip()
@@ -48,9 +78,10 @@ CHAT
 
         return f"✅ Task added: {task}"
 
-    # ==========================
-    # WHATSAPP BY NUMBER
-    # ==========================
+    # ==============================
+    # 4️⃣ WHATSAPP BY NUMBER
+    # ==============================
+
     elif intent.startswith("WHATSAPP_NUMBER:"):
 
         data = intent.replace("WHATSAPP_NUMBER:", "").strip()
@@ -61,12 +92,13 @@ CHAT
 
             return "✅ WhatsApp message sent!"
 
-        except:
-            return "❌ Failed to send WhatsApp message."
+        except Exception as e:
+            return f"❌ Failed to send WhatsApp message: {e}"
 
-    # ==========================
-    # WHATSAPP BY CONTACT
-    # ==========================
+    # ==============================
+    # 5️⃣ WHATSAPP BY CONTACT
+    # ==============================
+
     elif intent.startswith("WHATSAPP_CONTACT:"):
 
         data = intent.replace("WHATSAPP_CONTACT:", "").strip()
@@ -82,12 +114,13 @@ CHAT
             else:
                 return f"❌ Contact '{name}' not found"
 
-        except:
-            return "❌ Failed to send message"
+        except Exception as e:
+            return f"❌ Failed to send message: {e}"
 
-    # ==========================
-    # WHATSAPP SCHEDULE
-    # ==========================
+    # ==============================
+    # 6️⃣ WHATSAPP SCHEDULE
+    # ==============================
+
     elif intent.startswith("WHATSAPP_SCHEDULE:"):
 
         data = intent.replace("WHATSAPP_SCHEDULE:", "").strip()
@@ -110,12 +143,13 @@ CHAT
             else:
                 return f"❌ Contact '{name}' not found"
 
-        except:
-            return "❌ Failed to schedule message"
+        except Exception as e:
+            return f"❌ Failed to schedule message: {e}"
 
-    # ==========================
-    # EMAIL DRAFT
-    # ==========================
+    # ==============================
+    # 7️⃣ EMAIL DRAFT
+    # ==============================
+
     elif intent.startswith("EMAIL:"):
 
         topic = intent.replace("EMAIL:", "").strip()
@@ -124,9 +158,10 @@ CHAT
 
         return f"\n📧 Email Draft:\n\n{email}"
 
-    # ==========================
-    # NORMAL CHAT
-    # ==========================
+    # ==============================
+    # 8️⃣ NORMAL CHAT
+    # ==============================
+
     else:
 
         response = ollama.chat(
@@ -146,9 +181,9 @@ CHAT
         return response['message']['content']
 
 
-# ==========================
+# ==============================
 # MAIN LOOP
-# ==========================
+# ==============================
 
 def main():
 
@@ -166,9 +201,7 @@ def main():
             list_tasks()
 
         else:
-
             reply = ask_ai(command)
-
             print(reply)
 
 
